@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IsoArkanoid</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #223, #0b0d14 55%, #07080d);
+      color: #e8f0ff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    #game-shell {
+      position: relative;
+      width: min(92vw, 1080px);
+      height: min(80vh, 720px);
+      min-height: 420px;
+      aspect-ratio: 16 / 9;
+      border-radius: 28px;
+      padding: 18px;
+      background: linear-gradient(160deg, rgba(22, 28, 46, 0.95), rgba(10, 13, 26, 0.95));
+      box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), inset 0 0 60px rgba(120, 160, 255, 0.15);
+      border: 1px solid rgba(120, 150, 255, 0.2);
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      border-radius: 20px;
+      display: block;
+      background: linear-gradient(120deg, #0c0f1f, #0a0d1a 50%, #05070f);
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      backdrop-filter: blur(6px);
+      background: rgba(6, 10, 22, 0.65);
+      border-radius: 20px;
+      text-align: center;
+      padding: 24px;
+    }
+
+    #overlay.hidden {
+      display: none;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2rem, 4vw, 3.4rem);
+      letter-spacing: 0.08em;
+    }
+
+    .subtitle {
+      max-width: 680px;
+      font-size: 1rem;
+      line-height: 1.6;
+      color: #b8c5ff;
+    }
+
+    .panel {
+      width: min(85%, 700px);
+      background: rgba(12, 20, 40, 0.78);
+      border: 1px solid rgba(120, 150, 255, 0.25);
+      border-radius: 16px;
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .levels {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+    }
+
+    button {
+      cursor: pointer;
+      background: linear-gradient(135deg, rgba(90, 130, 255, 0.8), rgba(70, 180, 220, 0.8));
+      border: none;
+      color: #0a0d16;
+      font-weight: 700;
+      font-size: 0.95rem;
+      padding: 10px 14px;
+      border-radius: 12px;
+      box-shadow: 0 12px 20px rgba(30, 60, 140, 0.3);
+      transition: transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    button:hover {
+      transform: translateY(-2px) scale(1.01);
+      box-shadow: 0 16px 30px rgba(40, 80, 180, 0.35);
+    }
+
+    button.secondary {
+      background: linear-gradient(135deg, rgba(160, 190, 255, 0.8), rgba(120, 220, 200, 0.8));
+    }
+
+    .hud {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      display: flex;
+      gap: 18px;
+      font-size: 0.95rem;
+      color: #d4e3ff;
+      text-shadow: 0 0 8px rgba(120, 160, 255, 0.5);
+      z-index: 2;
+    }
+
+    .hud span {
+      background: rgba(12, 16, 30, 0.55);
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(120, 150, 255, 0.2);
+    }
+
+    .controls {
+      font-size: 0.9rem;
+      color: #b6c2ff;
+      display: grid;
+      gap: 4px;
+    }
+
+    #toast {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 16, 30, 0.7);
+      padding: 10px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(120, 150, 255, 0.25);
+      color: #dce6ff;
+      font-size: 0.9rem;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    #toast.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" width="1280" height="720"></canvas>
+    <div class="hud" id="hud">
+      <span id="hud-level">Level 1</span>
+      <span id="hud-score">Score 0</span>
+      <span id="hud-lives">Lives 3</span>
+    </div>
+    <div id="toast">Audio enabled</div>
+    <div id="overlay">
+      <h1>IsoArkanoid</h1>
+      <p class="subtitle">
+        Smash luminous prisms in a floating isometric arena. Play with keyboard, mouse/touch, or gamepad.
+      </p>
+      <div class="panel">
+        <strong>Select a Level</strong>
+        <div class="levels" id="level-buttons"></div>
+        <button class="secondary" id="start-last">Resume Last Level</button>
+      </div>
+      <div class="panel controls">
+        <strong>Controls</strong>
+        <div>Mouse/Touch: Move paddle by dragging across the arena.</div>
+        <div>Keyboard: ←/→ or A/D to move, Space to launch.</div>
+        <div>Gamepad: Left stick or d-pad, A/Cross to launch.</div>
+        <div>Press M to mute/unmute.</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const shell = document.getElementById("game-shell");
+    const canvas = document.getElementById("game-canvas");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const levelButtons = document.getElementById("level-buttons");
+    const startLastBtn = document.getElementById("start-last");
+    const hudLevel = document.getElementById("hud-level");
+    const hudScore = document.getElementById("hud-score");
+    const hudLives = document.getElementById("hud-lives");
+    const toast = document.getElementById("toast");
+
+    const game = {
+      running: false,
+      levelIndex: 0,
+      score: 0,
+      lives: 3,
+      combo: 0,
+      ball: null,
+      paddle: null,
+      bricks: [],
+      lastTime: 0,
+      audioEnabled: true,
+      muted: false,
+      input: {
+        targetX: 0.5,
+        keyboard: { left: false, right: false },
+        pointerActive: false,
+        pointerX: 0,
+        gamepadIndex: null,
+        launched: false,
+      },
+    };
+
+    const audio = {
+      ctx: null,
+      master: null,
+      init() {
+        if (this.ctx) return;
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.6;
+        this.master.connect(this.ctx.destination);
+      },
+      beep(type, freq, duration, gain = 0.3) {
+        if (!this.ctx || game.muted) return;
+        const osc = this.ctx.createOscillator();
+        const amp = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        amp.gain.value = gain;
+        osc.connect(amp).connect(this.master);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      },
+      bounce() {
+        this.beep("sine", 320, 0.08, 0.25);
+      },
+      brick() {
+        this.beep("triangle", 520, 0.12, 0.35);
+      },
+      loseLife() {
+        this.beep("sawtooth", 180, 0.25, 0.4);
+      },
+      win() {
+        this.beep("sine", 720, 0.3, 0.35);
+        this.beep("triangle", 860, 0.25, 0.25);
+      },
+    };
+
+    const board = {
+      width: 12,
+      height: 8,
+      isoScale: 52,
+      origin: { x: canvas.width * 0.5, y: canvas.height * 0.16 },
+    };
+
+    const levels = [
+      {
+        name: "Skyline Prism",
+        rows: 4,
+        cols: 8,
+        hardness: 1,
+        speed: 4.5,
+        pattern: (r, c) => (r + c) % 2 === 0,
+      },
+      {
+        name: "Nebula Steps",
+        rows: 5,
+        cols: 9,
+        hardness: 1,
+        speed: 5.2,
+        pattern: (r, c) => r >= c % 5,
+      },
+      {
+        name: "Crystal Gate",
+        rows: 6,
+        cols: 9,
+        hardness: 2,
+        speed: 5.8,
+        pattern: (r, c) => (r + c) % 3 !== 0,
+      },
+      {
+        name: "Aurora Fortress",
+        rows: 6,
+        cols: 10,
+        hardness: 2,
+        speed: 6.4,
+        pattern: (r, c) => r < 2 || c % 2 === 0,
+      },
+      {
+        name: "Void Cathedral",
+        rows: 7,
+        cols: 10,
+        hardness: 3,
+        speed: 7.0,
+        pattern: (r, c) => (r + c) % 2 === 1 || r % 3 === 0,
+      },
+    ];
+
+    function isoToScreen(x, y) {
+      const sx = board.origin.x + (x - y) * board.isoScale;
+      const sy = board.origin.y + (x + y) * board.isoScale * 0.5;
+      return { x: sx, y: sy };
+    }
+
+    function screenToIso(sx, sy) {
+      const dx = (sx - board.origin.x) / board.isoScale;
+      const dy = (sy - board.origin.y) / (board.isoScale * 0.5);
+      const x = (dx + dy) / 2;
+      const y = (dy - dx) / 2;
+      return { x, y };
+    }
+
+    function createPaddle() {
+      return {
+        width: 2.1,
+        depth: 0.5,
+        x: board.width * 0.5,
+        y: board.height - 1,
+        height: 0.4,
+      };
+    }
+
+    function createBall() {
+      return {
+        x: board.width * 0.5,
+        y: board.height - 1.6,
+        z: 0.25,
+        radius: 0.22,
+        vx: 0.2,
+        vy: -0.45,
+        speed: 5.0,
+        stuck: true,
+      };
+    }
+
+    function resetBall() {
+      game.ball = createBall();
+      game.ball.speed = levels[game.levelIndex].speed;
+      game.ball.stuck = true;
+      game.input.launched = false;
+    }
+
+    function buildBricks(level) {
+      const bricks = [];
+      const offsetX = (board.width - level.cols * 0.9) / 2;
+      const offsetY = 0.6;
+      for (let r = 0; r < level.rows; r += 1) {
+        for (let c = 0; c < level.cols; c += 1) {
+          if (!level.pattern(r, c)) continue;
+          bricks.push({
+            x: offsetX + c * 0.9,
+            y: offsetY + r * 0.65,
+            width: 0.85,
+            depth: 0.45,
+            height: 0.35,
+            hp: level.hardness + (r % 2),
+            colorShift: (r * 30 + c * 18) % 360,
+          });
+        }
+      }
+      return bricks;
+    }
+
+    function resetLevel(index) {
+      game.levelIndex = index;
+      game.score = 0;
+      game.lives = 3;
+      game.combo = 0;
+      game.paddle = createPaddle();
+      resetBall();
+      game.bricks = buildBricks(levels[index]);
+      updateHud();
+    }
+
+    function resumeLevel(index) {
+      game.levelIndex = index;
+      game.paddle = createPaddle();
+      resetBall();
+      game.bricks = buildBricks(levels[index]);
+      updateHud();
+    }
+
+    function updateHud() {
+      hudLevel.textContent = `Level ${game.levelIndex + 1}: ${levels[game.levelIndex].name}`;
+      hudScore.textContent = `Score ${game.score}`;
+      hudLives.textContent = `Lives ${game.lives}`;
+    }
+
+    function resizeCanvas() {
+      const rect = shell.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(640, rect.width * dpr);
+      canvas.height = Math.max(360, rect.height * dpr);
+      board.isoScale = Math.max(42, Math.min(58, canvas.width / 22));
+      board.origin.x = canvas.width * 0.5;
+      board.origin.y = canvas.height * 0.16;
+      drawBoard();
+    }
+
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.add("visible");
+      setTimeout(() => toast.classList.remove("visible"), 2000);
+    }
+
+    function attachInputs() {
+      window.addEventListener("keydown", (event) => {
+        if (event.code === "ArrowLeft" || event.code === "KeyA") game.input.keyboard.left = true;
+        if (event.code === "ArrowRight" || event.code === "KeyD") game.input.keyboard.right = true;
+        if (event.code === "Space") launchBall();
+        if (event.code === "KeyM") toggleMute();
+      });
+      window.addEventListener("keyup", (event) => {
+        if (event.code === "ArrowLeft" || event.code === "KeyA") game.input.keyboard.left = false;
+        if (event.code === "ArrowRight" || event.code === "KeyD") game.input.keyboard.right = false;
+      });
+
+      canvas.addEventListener("pointerdown", (event) => {
+        game.input.pointerActive = true;
+        updatePointer(event);
+        launchBall();
+      });
+      window.addEventListener("pointermove", (event) => {
+        if (!game.input.pointerActive) return;
+        updatePointer(event);
+      });
+      window.addEventListener("pointerup", () => {
+        game.input.pointerActive = false;
+      });
+    }
+
+    function updatePointer(event) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      game.input.pointerX = Math.min(1, Math.max(0, x));
+    }
+
+    function updateGamepad() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      if (!pads) return;
+      let pad = null;
+      if (game.input.gamepadIndex !== null) {
+        pad = pads[game.input.gamepadIndex];
+      }
+      if (!pad) {
+        pad = Array.from(pads).find((candidate) => candidate && candidate.connected);
+        if (pad) game.input.gamepadIndex = pad.index;
+      }
+      if (!pad) return;
+      const axis = pad.axes[0] || 0;
+      if (Math.abs(axis) > 0.15) {
+        game.input.targetX = Math.min(1, Math.max(0, game.input.targetX + axis * 0.015));
+      }
+      const leftPressed = pad.buttons[14]?.pressed;
+      const rightPressed = pad.buttons[15]?.pressed;
+      if (leftPressed) game.input.targetX = Math.max(0, game.input.targetX - 0.02);
+      if (rightPressed) game.input.targetX = Math.min(1, game.input.targetX + 0.02);
+      if (pad.buttons[0]?.pressed) launchBall();
+    }
+
+    function launchBall() {
+      if (!game.running || !game.ball.stuck) return;
+      game.ball.stuck = false;
+      game.input.launched = true;
+      audio.bounce();
+    }
+
+    function toggleMute() {
+      game.muted = !game.muted;
+      showToast(game.muted ? "Muted" : "Audio enabled");
+    }
+
+    function updatePaddle(dt) {
+      const keyboard = game.input.keyboard;
+      if (keyboard.left) game.input.targetX -= 0.6 * dt;
+      if (keyboard.right) game.input.targetX += 0.6 * dt;
+      if (game.input.pointerActive) game.input.targetX = game.input.pointerX;
+      game.input.targetX = Math.min(0.9, Math.max(0.1, game.input.targetX));
+      const desired = board.width * game.input.targetX;
+      game.paddle.x += (desired - game.paddle.x) * Math.min(1, dt * 8);
+    }
+
+    function updateBall(dt) {
+      const ball = game.ball;
+      if (ball.stuck) {
+        ball.x = game.paddle.x;
+        ball.y = game.paddle.y - 0.6;
+        return;
+      }
+      const speed = ball.speed;
+      ball.x += ball.vx * speed * dt;
+      ball.y += ball.vy * speed * dt;
+
+      if (ball.x < 0.6 || ball.x > board.width - 0.6) {
+        ball.vx *= -1;
+        ball.x = Math.min(board.width - 0.6, Math.max(0.6, ball.x));
+        audio.bounce();
+      }
+      if (ball.y < 0.4) {
+        ball.vy *= -1;
+        ball.y = 0.4;
+        audio.bounce();
+      }
+
+      if (ball.y > board.height + 1.2) {
+        game.lives -= 1;
+        audio.loseLife();
+        updateHud();
+        if (game.lives <= 0) {
+          endGame(false);
+        } else {
+          resetBall();
+        }
+      }
+
+      const paddle = game.paddle;
+      if (
+        ball.y > paddle.y - 0.6 &&
+        ball.y < paddle.y &&
+        Math.abs(ball.x - paddle.x) < paddle.width * 0.55 &&
+        ball.vy > 0
+      ) {
+        const offset = (ball.x - paddle.x) / (paddle.width * 0.6);
+        const angle = offset * 0.9;
+        ball.vx = Math.sin(angle) * 0.9;
+        ball.vy = -Math.cos(angle);
+        ball.y = paddle.y - 0.6;
+        game.combo = 0;
+        audio.bounce();
+      }
+
+      handleBrickCollisions(ball);
+    }
+
+    function handleBrickCollisions(ball) {
+      for (const brick of game.bricks) {
+        if (!brick) continue;
+        if (
+          ball.x > brick.x &&
+          ball.x < brick.x + brick.width &&
+          ball.y > brick.y - brick.depth &&
+          ball.y < brick.y + brick.depth
+        ) {
+          brick.hp -= 1;
+          const hitSide = Math.abs(ball.x - brick.x) < 0.2 || Math.abs(ball.x - (brick.x + brick.width)) < 0.2;
+          if (hitSide) {
+            ball.vx *= -1;
+          } else {
+            ball.vy *= -1;
+          }
+          game.score += 100 + game.combo * 20;
+          game.combo += 1;
+          audio.brick();
+          if (brick.hp <= 0) {
+            brick.destroyed = true;
+          }
+          updateHud();
+          break;
+        }
+      }
+      game.bricks = game.bricks.filter((brick) => !brick.destroyed);
+      if (game.bricks.length === 0) {
+        audio.win();
+        endGame(true);
+      }
+    }
+
+    function endGame(win) {
+      game.running = false;
+      overlay.classList.remove("hidden");
+      overlay.querySelector("h1").textContent = win ? "Level Cleared" : "Game Over";
+      overlay.querySelector(".subtitle").textContent = win
+        ? "Choose another stage or replay the challenge."
+        : "The crystals overwhelmed the arena. Try again!";
+      startLastBtn.textContent = win ? "Replay Level" : "Retry Level";
+    }
+
+    function drawBoard() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      gradient.addColorStop(0, "#10162b");
+      gradient.addColorStop(0.5, "#0b1022");
+      gradient.addColorStop(1, "#05070f");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(board.origin.x, board.origin.y + board.isoScale * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(0, -board.isoScale * board.height * 0.5);
+      ctx.lineTo(board.isoScale * board.width, board.isoScale * 0.5 * (board.width - board.height));
+      ctx.lineTo(0, board.isoScale * board.height * 0.5);
+      ctx.lineTo(-board.isoScale * board.width, board.isoScale * 0.5 * (board.width - board.height));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(18, 26, 50, 0.8)";
+      ctx.fill();
+      ctx.restore();
+
+      drawBricks();
+      drawPaddle();
+      drawBall();
+    }
+
+    function drawBricks() {
+      for (const brick of game.bricks) {
+        const base = isoToScreen(brick.x, brick.y);
+        const top = isoToScreen(brick.x + brick.width, brick.y - brick.depth);
+        const height = brick.height * board.isoScale;
+        const hue = brick.colorShift;
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.lineTo(top.x, top.y);
+        ctx.lineTo(top.x, top.y + height);
+        ctx.lineTo(base.x, base.y + height);
+        ctx.closePath();
+        ctx.fillStyle = `hsla(${hue}, 70%, 52%, 0.75)`;
+        ctx.fill();
+
+        const face = isoToScreen(brick.x + brick.width, brick.y);
+        ctx.beginPath();
+        ctx.moveTo(top.x, top.y);
+        ctx.lineTo(face.x, face.y);
+        ctx.lineTo(face.x, face.y + height);
+        ctx.lineTo(top.x, top.y + height);
+        ctx.closePath();
+        ctx.fillStyle = `hsla(${hue + 10}, 70%, 45%, 0.8)`;
+        ctx.fill();
+
+        const front = isoToScreen(brick.x, brick.y + brick.depth);
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.lineTo(face.x, face.y);
+        ctx.lineTo(face.x, face.y + height);
+        ctx.lineTo(base.x, base.y + height);
+        ctx.closePath();
+        ctx.fillStyle = `hsla(${hue + 20}, 70%, 35%, 0.85)`;
+        ctx.fill();
+
+        if (brick.hp > 1) {
+          ctx.fillStyle = "rgba(255,255,255,0.55)";
+          ctx.font = "12px sans-serif";
+          ctx.fillText("+", face.x - 6, face.y + height * 0.5);
+        }
+      }
+    }
+
+    function drawPaddle() {
+      const paddle = game.paddle;
+      const base = isoToScreen(paddle.x - paddle.width / 2, paddle.y);
+      const top = isoToScreen(paddle.x + paddle.width / 2, paddle.y - paddle.depth);
+      const height = paddle.height * board.isoScale;
+
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.lineTo(top.x, top.y + height);
+      ctx.lineTo(base.x, base.y + height);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(120, 200, 255, 0.75)";
+      ctx.fill();
+
+      const face = isoToScreen(paddle.x + paddle.width / 2, paddle.y);
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(face.x, face.y);
+      ctx.lineTo(face.x, face.y + height);
+      ctx.lineTo(top.x, top.y + height);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(80, 140, 255, 0.9)";
+      ctx.fill();
+
+      const front = isoToScreen(paddle.x - paddle.width / 2, paddle.y + paddle.depth);
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(face.x, face.y);
+      ctx.lineTo(face.x, face.y + height);
+      ctx.lineTo(base.x, base.y + height);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(50, 90, 180, 0.85)";
+      ctx.fill();
+    }
+
+    function drawBall() {
+      const ball = game.ball;
+      const pos = isoToScreen(ball.x, ball.y);
+      const glow = ctx.createRadialGradient(pos.x, pos.y, 2, pos.x, pos.y, 18);
+      glow.addColorStop(0, "rgba(255,255,255,0.95)");
+      glow.addColorStop(1, "rgba(120,200,255,0.1)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.6)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    function gameLoop(timestamp) {
+      if (!game.running) return;
+      if (!game.lastTime) game.lastTime = timestamp;
+      const dt = Math.min(0.03, (timestamp - game.lastTime) / 1000);
+      game.lastTime = timestamp;
+      updateGamepad();
+      updatePaddle(dt);
+      updateBall(dt);
+      drawBoard();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function startGame(index) {
+      if (!audio.ctx) audio.init();
+      if (audio.ctx.state === "suspended") audio.ctx.resume();
+      game.running = true;
+      overlay.classList.add("hidden");
+      resetLevel(index);
+      game.lastTime = 0;
+      requestAnimationFrame(gameLoop);
+    }
+
+    function resumeGame(index) {
+      if (!audio.ctx) audio.init();
+      if (audio.ctx.state === "suspended") audio.ctx.resume();
+      game.running = true;
+      overlay.classList.add("hidden");
+      resumeLevel(index);
+      game.lastTime = 0;
+      requestAnimationFrame(gameLoop);
+    }
+
+    function buildLevelButtons() {
+      levelButtons.innerHTML = "";
+      levels.forEach((level, index) => {
+        const button = document.createElement("button");
+        button.textContent = `Level ${index + 1}: ${level.name}`;
+        button.addEventListener("click", () => startGame(index));
+        levelButtons.appendChild(button);
+      });
+      startLastBtn.addEventListener("click", () => resumeGame(game.levelIndex));
+    }
+
+    if (!ctx) {
+      overlay.classList.remove("hidden");
+      overlay.querySelector("h1").textContent = "Canvas not supported";
+      overlay.querySelector(".subtitle").textContent =
+        "Your browser does not support HTML5 canvas. Please try a modern browser.";
+    } else {
+      attachInputs();
+      buildLevelButtons();
+      resizeCanvas();
+      window.addEventListener("resize", resizeCanvas);
+    }
+  </script>
+</body>
+</html>
